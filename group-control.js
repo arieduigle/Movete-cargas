@@ -4,6 +4,9 @@
 const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
 const base=['Sentadilla','Peso Muerto','Banco Plano','Trap Bar','Hip Thrust','Good Morning'];
 const selected=new Set();
+const rosterKey='movete_group_rosters_v1';
+let rosters={};try{rosters=JSON.parse(localStorage.getItem(rosterKey)||'{}')||{}}catch{}
+
 const savedCells=new Set();
 const home=document.querySelector('#home');
 const panel=document.createElement('section');panel.id='groupPanel';panel.className='hidden';home.after(panel);
@@ -13,8 +16,11 @@ const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOS
 panel.innerHTML='<button type="button" class="ghost" id="groupBack">← Alumnos</button><h2>Control grupal</h2><p class="meta">Selección manual · TurnosWeb aún no conectado</p><div class="row"><div><label>Fecha</label><input id="groupDate" type="date"></div><div><label>Horario</label><input id="groupTime" type="time" value="08:00"></div></div><details open id="groupPicker"><summary>Seleccionar asistentes</summary><input id="groupSearch" placeholder="Buscar alumno…"><div class="group-pick" id="groupNames"></div></details><p id="groupCount"></p><label>Vista</label><select id="groupMode"><option value="last">Últimas dos cargas</option><option value="target">Objetivo semanal</option></select><div class="group-scroll" id="groupTable"></div><div id="groupEditor" class="card hidden"></div><p class="meta">Pesos en kg. — indica ausencia de datos. Objetivos según plan guardado; no se calculan incrementos automáticos.</p>';
 const $=s=>panel.querySelector(s);
 $('#groupDate').value=today();
+const turnKey=()=>$('#groupDate').value+'T'+$('#groupTime').value;
+function loadRoster(){selected.clear();const valid=new Set(allStudents());const list=rosters[turnKey()];if(Array.isArray(list))for(const n of list.slice(0,16))if(valid.has(n))selected.add(n);$('#groupEditor').classList.add('hidden');picker();draw()}
+function persistRoster(){rosters[turnKey()]=[...selected];try{localStorage.setItem(rosterKey,JSON.stringify(rosters))}catch{alert('No se pudo conservar la lista en este dispositivo.')}}
 function names(){return allStudents().filter(n=>norm(n).includes(norm($('#groupSearch').value)))}
-function picker(){const host=$('#groupNames');host.replaceChildren();for(const n of names()){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=selected.has(n);input.onchange=()=>{if(input.checked){if(selected.size>=16){input.checked=false;alert('Máximo 16 asistentes.');return}selected.add(n)}else selected.delete(n);draw()};label.append(input,document.createTextNode(n));host.append(label)}}
+function picker(){const host=$('#groupNames');host.replaceChildren();for(const n of names()){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=selected.has(n);input.onchange=()=>{if(input.checked){if(selected.size>=16){input.checked=false;alert('Máximo 16 asistentes.');return}selected.add(n)}else selected.delete(n);persistRoster();draw()};label.append(input,document.createTextNode(n));host.append(label)}}
 function draw(){
 $('#groupCount').textContent=selected.size+'/16 asistentes';
 const date=$('#groupDate').value,time=$('#groupTime').value||'23:59',mode=$('#groupMode').value;
@@ -28,7 +34,7 @@ const exs=[...exMap.values()],table=document.createElement('table'),head=table.c
 for(const v of ['Alumno',...exs]){const th=document.createElement('th');th.textContent=v;head.append(th)}
 const body=table.createTBody();
 for(const n of chosen){const row=body.insertRow();row.insertCell().textContent=n;for(const e of exs){const cell=row.insertCell();if(mode==='target'){const plan=plans[norm(n)]?.[date.slice(0,7)]||{},k=Object.keys(plan).find(k=>norm(k)===norm(e)),v=plan[k]?.[Math.floor((Number(date.slice(8,10))-1)/7)];cell.textContent=v===null||v===undefined||v===''?'—':Number(v)===0?'Descanso':String(v)}else{const rs=relevant.filter(r=>r.student_name===n&&norm(r.exercise)===norm(e)).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,2);cell.textContent=rs.map(r=>r.weight_kg).join(' / ')||'—';cell.title=rs.map(r=>String(r.date).slice(0,10)).join(' / ')}
-const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent=cell.textContent;btn.title=cell.title||'Registrar carga';btn.style.cssText='min-width:44px;padding:6px;white-space:nowrap';if(savedCells.has(JSON.stringify([date,time,n,norm(e)]))){btn.style.color='#79df83';btn.textContent+=' ✓'}cell.replaceChildren(btn);btn.onclick=()=>edit(n,e,date,time);
+const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent=cell.textContent;btn.title=cell.title||'Registrar carga';btn.style.cssText='min-width:44px;padding:6px;white-space:nowrap';if(savedCells.has(JSON.stringify([date,time,n,norm(e)]))||relevant.some(r=>r.student_name===n&&norm(r.exercise)===norm(e)&&String(r.date).slice(0,16)===date+'T'+time)){btn.style.color='#79df83';btn.textContent+=' ✓'}cell.replaceChildren(btn);btn.onclick=()=>edit(n,e,date,time);
 }}
 $('#groupTable').replaceChildren(table);
 }
@@ -50,7 +56,7 @@ if(duplicate){status.textContent='Esta carga ya existe. No se duplicó.';return}
 try{const next=[...extra,record];localStorage.setItem('movete_records',JSON.stringify(next));extra=next;records=window.moveteStableRecords?window.moveteStableRecords():[...seed,...extra];savedCells.add(JSON.stringify([date,time,n,norm(e)]));host.classList.add('hidden');draw();renderHome()}catch(err){status.textContent='Error al guardar: '+err.message}
 };host.scrollIntoView({block:'nearest'});
 }
-launch.onclick=()=>{show('home');home.classList.add('hidden');panel.classList.remove('hidden');picker();draw()};
+launch.onclick=()=>{show('home');home.classList.add('hidden');panel.classList.remove('hidden');loadRoster()};
 $('#groupBack').onclick=()=>{$('#groupEditor').classList.add('hidden');panel.classList.add('hidden');show('home');renderHome()};
-$('#groupSearch').oninput=picker;for(const id of ['#groupDate','#groupTime','#groupMode'])$(id).onchange=draw;
+$('#groupSearch').oninput=picker;for(const id of ['#groupDate','#groupTime'])$(id).onchange=loadRoster;$('#groupMode').onchange=draw;
 })();
